@@ -23,22 +23,24 @@ import (
 	"github.com/siyuan-note/httpclient"
 	"github.com/siyuan-note/logging"
 	"github.com/siyuan-note/siyuan/kernel/conf"
+	"github.com/siyuan-note/siyuan/kernel/util"
 	"golang.org/x/mod/semver"
 	"golang.org/x/sync/singleflight"
 )
 
 const (
-	githubReleasesURL            = "https://api.github.com/repos/antebudimir/siyuan/releases?per_page=100"
-	githubReleaseURLPrefix       = "https://github.com/antebudimir/siyuan/releases/tag/v"
+	githubReleasesURL            = "https://api.github.com/repos/siyuan-note/siyuan/releases?per_page=100"
+	githubReleaseURLPrefix       = "https://github.com/siyuan-note/siyuan/releases/tag/v"
 	githubAPIReleaseCacheSeconds = int64(6 * 60 * 60)
 	maxChecksumManifestSize      = int64(1024 * 1024)
 )
 
 type updateRelease struct {
-	Version    string
-	Channel    string
-	ReleaseURL string
-	Packages   map[string]*updatePackage
+	Version            string
+	Channel            string
+	ReleaseURL         string
+	MainlandReleaseURL string
+	Packages           map[string]*updatePackage
 }
 
 type updatePackage struct {
@@ -71,11 +73,20 @@ var (
 
 func getUpdateRelease(force bool) (*updateRelease, error) {
 	channel := Conf.System.Load().UpdateChannel
-	if !isValidUpdateChannel(channel) {
-		return nil, errors.New("update channel is invalid")
+	var release *updateRelease
+	var err error
+	if conf.UpdateChannelStable == channel {
+		release, err = getStableUpdateRelease(force)
+	} else {
+		if !isValidUpdateChannel(channel) {
+			return nil, errors.New("update channel is invalid")
+		}
+		release, err = getGitHubUpdateRelease(channel, force)
 	}
-	// fork：stable 通道也走 fork 仓库的 GitHub Releases，不再读取上游云端（Rhy）数据
-	return getGitHubUpdateRelease(channel, force)
+	if err == nil {
+		rememberUpdateReleaseURL(release)
+	}
+	return release, err
 }
 
 func rememberUpdateReleaseURL(release *updateRelease) {
@@ -91,11 +102,108 @@ func GetInstallPackageReleaseURL(installPkgPath string) string {
 	if version == "" {
 		return ""
 	}
-	if releaseURL, ok := updateReleaseURLs.Load(version); ok {
-		return releaseURL.(string)
+	fallback := githubReleaseURLPrefix + strings.TrimPrefix(version, "v")
+	if semver.Prerelease(version) != "" {
+		return fallback
 	}
-	// 重启后可能尚未检查更新，按待安装包版本定位公告，退出流程不发起网络请求。
-	return githubReleaseURLPrefix + strings.TrimPrefix(version, "v")
+	preferMainland := Conf.Lang == "zh-CN" && util.CurrentCloudRegion == 0
+	if preferMainland {
+		if metadata, err := readInstallPackageMetadata(installPkgPath+".json", Conf.CookieKey); err == nil &&
+			metadata.FileName == filepath.Base(installPkgPath) && isMainlandReleaseURL(metadata.MainlandReleaseURL) {
+			return metadata.MainlandReleaseURL
+		}
+		if announcement := getMainlandReleaseURL(util.CachedRhyResult(), version); announcement != "" {
+			return announcement
+		}
+	}
+	if releaseURL, ok := updateReleaseURLs.Load(version); ok {
+		if announcement := releaseURL.(string); preferMainland || !isMainlandReleaseURL(announcement) {
+			return announcement
+		}
+	}
+	return fallback
+}
+
+func isMainlandReleaseURL(rawURL string) bool {
+	parsed, err := url.Parse(rawURL)
+	return err == nil && parsed.Scheme == "https" && parsed.Host == "ld246.com" && parsed.User == nil &&
+		strings.HasPrefix(parsed.Path, "/article/") && parsed.Path != "/article/"
+}
+
+func getMainlandReleaseURL(result map[string]any, version string) string {
+	releaseVersion, _ := result["ver"].(string)
+	if normalizeReleaseVersion(releaseVersion) != normalizeReleaseVersion(version) {
+		return ""
+	}
+	for _, key := range []string{"release_zh-CN", "release_zh_CN"} {
+		if announcement, ok := result[key].(string); ok && isMainlandReleaseURL(announcement) {
+			return announcement
+		}
+	}
+	return ""
+}
+
+func getStableUpdateRelease(force bool) (*updateRelease, error) {
+	result, err := util.GetRhyResult(context.TODO(), force)
+	if err != nil {
+		return nil, err
+	}
+	version, ok := result["ver"].(string)
+	normalizedVersion := normalizeReleaseVersion(version)
+	if !ok || !semver.IsValid(normalizedVersion) || "" != semver.Prerelease(normalizedVersion) {
+		return nil, errors.New("stable release version is invalid")
+	}
+	version = strings.TrimPrefix(normalizedVersion, "v")
+
+	release := &updateRelease{
+		Version:    version,
+		Channel:    conf.UpdateChannelStable,
+		ReleaseURL: getStableReleaseURL(result, version),
+		Packages:   map[string]*updatePackage{},
+	}
+	if util.CurrentCloudRegion == 0 {
+		release.MainlandReleaseURL = getMainlandReleaseURL(result, version)
+	}
+	pkgName := currentInstallPackageName(release.Version)
+	if "" == pkgName {
+		return release, nil
+	}
+	checksum := getStablePackageChecksum(result, pkgName)
+	if "" == checksum {
+		return release, nil
+	}
+	githubURL := "https://github.com/siyuan-note/siyuan/releases/download/v" + version + "/" + pkgName
+	release.Packages[pkgName] = &updatePackage{
+		URLs:     getUpdatePackageURLs(pkgName, githubURL),
+		Checksum: checksum,
+	}
+	return release, nil
+}
+
+func getStableReleaseURL(result map[string]any, version string) string {
+	releaseURL, _ := result["release"].(string)
+	if localized, ok := result["release_"+Conf.Lang].(string); ok && "" != localized {
+		releaseURL = localized
+	} else if localized, ok = result["release_"+util.LangToLegacy(Conf.Lang)].(string); ok && "" != localized {
+		// 兼容云端 JSON 数据中历史下划线 key（release_zh_CN 等）。
+		releaseURL = localized
+	}
+	if "" == releaseURL {
+		releaseURL = githubReleaseURLPrefix + strings.TrimPrefix(version, "v")
+	}
+	return releaseURL
+}
+
+func getStablePackageChecksum(result map[string]any, pkgName string) string {
+	checksums, ok := result["checksums"].(map[string]any)
+	if !ok {
+		return ""
+	}
+	checksum, ok := checksums[pkgName].(string)
+	if !ok {
+		return ""
+	}
+	return normalizeSHA256(checksum)
 }
 
 func getUpdatePackageURLs(pkgName, githubURL string) []string {
@@ -225,10 +333,9 @@ func isReleaseAllowed(channel, version string) bool {
 	}
 	prerelease := strings.TrimPrefix(semver.Prerelease(normalized), "-")
 	label := prereleaseChannelLabel(prerelease)
-	// fork：stable 通道额外接受 fork 预发布标签（如 v3.8.8-fork.1）
 	switch channel {
 	case conf.UpdateChannelStable:
-		return "" == prerelease || "fork" == label
+		return "" == prerelease
 	case conf.UpdateChannelBeta:
 		return "" == prerelease || "beta" == label || "rc" == label
 	case conf.UpdateChannelAlpha:
@@ -240,7 +347,7 @@ func isReleaseAllowed(channel, version string) bool {
 
 func prereleaseChannelLabel(prerelease string) string {
 	identifier, _, _ := strings.Cut(prerelease, ".")
-	for _, channel := range []string{"alpha", "beta", "rc", "fork"} {
+	for _, channel := range []string{"alpha", "beta", "rc"} {
 		if channel == identifier {
 			return channel
 		}

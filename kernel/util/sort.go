@@ -125,6 +125,7 @@ const (
 	SortModeSizeDESCRecursive        // 28：文件大小降序（递归）
 	SortModeSubDocCountASCRecursive  // 29：子文档数升序（递归）
 	SortModeSubDocCountDESCRecursive // 30：子文档数降序（递归）
+	SortModeTagCreatedDESC         // 31：标签最近添加降序
 
 	SortModeUnassigned = 256 // 256：未指定排序规则，按照笔记本优先于文档树获取排序规则
 )
