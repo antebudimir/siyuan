@@ -1,4 +1,7 @@
 {
+	"applyToSubfolders": "Áp dụng cho các thư mục con",
+	"recursiveSortConfirmTitle": "Sắp xếp thư mục con",
+	"recursiveSortConfirmMessage": "Thao tác này sẽ áp dụng sắp xếp cho tất cả thư mục con và có thể ghi đè thứ tự tùy chỉnh của chúng. Tiếp tục?",
 	"agentQuoteAdded": "Đã thêm trích dẫn vào cuộc trò chuyện với tác nhân (${count})",
 	"saveToGallery": "Lưu vào thư viện ảnh",
 	"bazaarUpdateDate": "Ngày cập nhật",
@@ -3806,5 +3809,18 @@
 		"475": "Không thể chia sẻ tệp đính kèm",
 		"476": "Đã lưu vào thư viện ảnh",
 		"477": "Không thể lưu vào thư viện ảnh"
-	}
+	},
+	"docMenu": "Menu tài liệu",
+	"customBackground": "Màu nền",
+	"customBackgroundTip": "Tùy chỉnh màu nền giao diện; trình soạn thảo, bảng điều khiển bên và vùng trống đều tuân theo",
+	"customBackgroundTheme": "Theo chủ đề",
+	"blockRefStyle": "Kiểu tham chiếu khối",
+	"blockRefStyleTip": "Tùy chỉnh viền, bán kính góc, khoảng đệm và vùng có thể nhấp của tham chiếu khối",
+	"blockRefStyleBorder": "Viền",
+	"blockRefStyleBorderWidth": "Độ rộng viền",
+	"blockRefStyleRadius": "Bán kính góc",
+	"blockRefStylePaddingX": "Khoảng đệm ngang",
+	"blockRefStylePaddingY": "Khoảng đệm dọc",
+	"blockRefStyleBorderColor": "Màu viền",
+	"blockRefStyleBorderColorAuto": "Tự động (theo chủ đề)"
 }
