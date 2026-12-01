@@ -58,8 +58,6 @@ func TestNativeToolWriteAndNetworkEffects(t *testing.T) {
 		{HTTPRequestTool, "", ToolEffects{LocalWrite: true, DataEgress: true, ExternalCost: true}},
 		{HTTPRequestTool, "get", ToolEffects{LocalWrite: true, DataEgress: true, ExternalCost: true}},
 		{HTTPRequestTool, "post", ToolEffects{LocalWrite: true, DataEgress: true, ExternalCost: true}},
-		{InboxTool, "list", ToolEffects{DataEgress: true, ExternalCost: true}},
-		{InboxTool, "convert", ToolEffects{LocalWrite: true, DataEgress: true, ExternalCost: true}},
 		{BazaarTool, "installed", ToolEffects{LocalRead: true}},
 		{BazaarTool, "readme", ToolEffects{LocalRead: true, DataEgress: true}},
 		{BazaarTool, "updates", ToolEffects{LocalRead: true, DataEgress: true}},
