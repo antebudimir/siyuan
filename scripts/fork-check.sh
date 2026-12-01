@@ -100,6 +100,27 @@ if ! grep -qE 'Provider:[[:space:]]+ProviderWebDAV' kernel/conf/sync.go 2>/dev/n
   fail=1
 fi
 
+# --- Fork unlock: third-party sync must never be paywalled or login-gated ----
+# The fork promises S3/WebDAV/Local sync without a subscription or SiYuan account.
+# `IsPaidUser` must short-circuit to true (mirrors the paid-plan bypass).
+if ! awk '/^func IsPaidUser\(\) bool \{/{f=1} f{print} f&&/^}/{exit}' kernel/model/conf.go 2>/dev/null | grep -qE 'return true'; then
+  echo "PAYWALL: kernel/model/conf.go IsPaidUser no longer returns true (third-party sync would be paywalled)"
+  fail=1
+fi
+
+# `syncAdmission` may gate on Conf.GetUser()/subscription only inside the
+# ProviderSiYuan case; a nil-user guard before the provider switch disables
+# WebDAV/S3/Local sync for logged-out users (regressed in the v3.8.12 merge).
+admission=$(awk '/^func syncAdmission\(/{f=1} f{print} f&&/^}/{exit}' kernel/model/sync.go 2>/dev/null)
+if [[ -n ${admission:-} ]]; then
+  switch_line=$(printf '%s\n' "$admission" | grep -n 'switch confSyncReadSnapshot.Provider' | head -1 | cut -d: -f1)
+  guard_line=$(printf '%s\n' "$admission" | grep -nE 'nil == Conf\.GetUser\(\)|Conf\.GetUser\(\) == nil' | head -1 | cut -d: -f1)
+  if [[ -n ${guard_line:-} && ( -z ${switch_line:-} || ${guard_line} -lt ${switch_line} ) ]]; then
+    echo "REGRESSION: kernel/model/sync.go syncAdmission gates third-party sync on Conf.GetUser() before the provider switch (WebDAV/S3/Local must work without login)"
+    fail=1
+  fi
+fi
+
 # --- Changelog nag: WARN (never fail) when code changed after the changelog ---
 # The in-app changelog is served from app/changelogs/v<ver>/v<ver>.md, where <ver>
 # is the version in app/package.json. A stale entry is invisible, not broken.

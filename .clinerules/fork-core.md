@@ -18,6 +18,26 @@ merge. It asserts the invariants below mechanically.
 - Desktop builds are Linux-focused (AppImage + rpm); the Docker image is built
   from `Dockerfile.fork`.
 
+## Third-party sync — always enabled, never paywalled or login-gated
+
+The central promise of the fork: S3/WebDAV/Local sync works with **no SiYuan
+account and no subscription**. Guard it at the sync-admission layer:
+
+- `kernel/model/conf.go` — `IsPaidUser()` must `return true` (it short-circuits
+  the upstream paid-plan check for third-party providers).
+- `kernel/model/sync.go` — `syncAdmission` (used by `checkSync` and
+  `checkManualSync`) may require `Conf.GetUser()` and subscription status **only
+  inside the `case conf.ProviderSiYuan:` branch**. Never place a
+  `Conf.GetUser()`/subscription gate *before* `switch confSyncReadSnapshot.Provider`:
+  a global gate disables WebDAV/S3/Local sync for logged-out users. This regressed
+  in the v3.8.12 merge — upstream added a global `nil == Conf.GetUser()` guard that
+  made manual sync return `sync did not complete` (`code: -1`) for anyone not
+  logged into a SiYuan account.
+- `kernel/conf/sync.go` — default provider stays `ProviderWebDAV`.
+
+`scripts/fork-check.sh` asserts the `IsPaidUser()` unlock and that the
+`Conf.GetUser()` guard never sits before the provider switch.
+
 ## Repositories and remotes
 
 | Repo | Local path | Origin | Upstream | Working branch |
