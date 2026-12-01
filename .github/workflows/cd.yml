@@ -282,6 +282,9 @@ jobs:
         id: test_frontend_electron_and_packaging_scripts
         # 测试失败只记录结果，不阻塞后续发布构建。
         continue-on-error: true
+        # 测试进程在 Windows 上可能长时间无输出；步骤级超时让非阻塞失败只记录结果，
+        # 避免整份任务被任务级上限取消而阻塞发布。
+        timeout-minutes: 25
         run: pnpm test
         working-directory: app
       - name: Test OCR build and resource scripts
