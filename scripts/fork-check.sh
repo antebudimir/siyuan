@@ -100,6 +100,55 @@ if ! grep -qE 'Provider:[[:space:]]+ProviderWebDAV' kernel/conf/sync.go 2>/dev/n
   fail=1
 fi
 
+# --- Fork updater: update checks must point at fork releases ----------------
+# Upstream's updater_release.go references siyuan-note/siyuan releases; the fork
+# must check antebudimir/siyuan instead (regressed in the v3.8.12 merge).
+if grep -q 'siyuan-note/siyuan/releases' kernel/model/updater_release.go 2>/dev/null; then
+  echo "UPDATER: kernel/model/updater_release.go points at upstream releases again"
+  fail=1
+fi
+if ! grep -q 'antebudimir/siyuan/releases' kernel/model/updater_release.go 2>/dev/null; then
+  echo "UPDATER: kernel/model/updater_release.go no longer points at fork releases"
+  fail=1
+fi
+
+# --- Fork feedback links: kernelFault2 must point at the fork tracker -------
+# zh-CN keeps ld246.com per fork policy; every other lang must use the fork
+# issue tracker (regressed in the v3.8.11 merge).
+for f in app/appearance/langs/*.json; do
+  base=$(basename "$f")
+  [[ $base == zh-CN.json ]] && continue
+  if grep -q '"kernelFault2".*liuyun.io' "$f" 2>/dev/null; then
+    echo "FEEDBACK: $base kernelFault2 points at liuyun.io instead of the fork tracker"
+    fail=1
+  fi
+done
+
+# --- Dead inbox/WeChat i18n keys must stay absent ----------------------------
+# Upstream's lang files still carry these; 3-way merges silently re-add them.
+for f in app/appearance/langs/*.json; do
+  if grep -qE '^\t+"(inbox|inboxTip|notifyTime|wechatTip|copyToWechatMP|pasteToWechatMP)":' "$f" 2>/dev/null; then
+    echo "DEAD KEYS BACK: $f carries inbox/WeChat i18n keys the fork stripped"
+    fail=1
+  fi
+done
+
+# --- Mobile slash menu: first insert item must be newSubDocRef --------------
+# The fork reorders the mobile plus-panel menu to lead with "Create sub Doc
+# with reference" (regressed in the v3.8.11 merge). Anchor on the backtick
+# template assignment (the lite branch uses a plain call, not a template).
+first_item=$(awk '/const renderSlashMenu/{f=1} f&&/utilElement\.innerHTML = `/{g=1} g{print} g&&/\$\{pluginHTML\}/{exit}' app/src/mobile/util/keyboardToolbar.ts 2>/dev/null | grep -oE "getSlashItem\(['\"][a-zA-Z0-9]+" | head -1)
+if [[ $first_item != "getSlashItem('newSubDocRef" && $first_item != 'getSlashItem("newSubDocRef' ]]; then
+  echo "SLASH MENU: mobile renderSlashMenu no longer leads with newSubDocRef (got: ${first_item:-none})"
+  fail=1
+fi
+
+# --- Sync tab label: accountSync must read "Sync" in en.json -----------------
+if ! grep -qE '"accountSync":[[:space:]]*"Sync"' app/appearance/langs/en.json 2>/dev/null; then
+  echo "SYNC LABEL: en.json accountSync is no longer \"Sync\""
+  fail=1
+fi
+
 # --- Fork unlock: third-party sync must never be paywalled or login-gated ----
 # The fork promises S3/WebDAV/Local sync without a subscription or SiYuan account.
 # `IsPaidUser` must short-circuit to true (mirrors the paid-plan bypass).
